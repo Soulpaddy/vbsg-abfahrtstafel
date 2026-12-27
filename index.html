@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>VBSG · Sporthalle</title>
+<style>
+:root{color-scheme:dark;--bg:#080d16;--panel:#111a28;--line:#344052;--muted:#aab5c4;--yellow:#ffd84a;--red:#ed343b;--green:#72b84b}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+body{padding:clamp(10px,2vw,28px)}
+.board{max-width:1200px;margin:0 auto;background:linear-gradient(145deg,#111a28,#080d16);border:1px solid #263244;border-radius:18px;overflow:hidden;box-shadow:0 18px 60px #0008}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:clamp(16px,3vw,30px);border-bottom:5px solid var(--red)}
+.brand{font-size:clamp(15px,2vw,24px);font-weight:800;letter-spacing:.08em;color:#fff}
+.brand span{color:#72b84b}
+h1{font-size:clamp(22px,4vw,42px);margin:3px 0 0;font-weight:750}
+.sub{font-size:clamp(12px,1.6vw,17px);color:var(--muted);margin-top:4px}
+.clock{text-align:right;white-space:nowrap;font-size:clamp(22px,4vw,38px);font-weight:750;font-variant-numeric:tabular-nums}
+.date{font-size:clamp(11px,1.5vw,16px);color:var(--muted);margin-top:3px}
+.cols,.item{display:grid;grid-template-columns:74px minmax(0,1fr) 105px 118px;gap:12px;align-items:center}
+.cols{padding:12px clamp(12px,2.5vw,28px);background:#202c3d;color:#d9e0e9;font-size:clamp(11px,1.4vw,15px);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.item{padding:clamp(12px,2vw,22px) clamp(12px,2.5vw,28px);border-bottom:1px solid var(--line);min-height:76px}
+.line{display:flex;align-items:center;justify-content:center;width:clamp(46px,6vw,62px);height:clamp(46px,6vw,62px);border-radius:12px;font-size:clamp(24px,3.5vw,34px);font-weight:850;color:#fff}
+.l3{background:var(--green)}.l4{background:var(--red)}
+.dest{font-size:clamp(15px,2.5vw,25px);font-weight:650;line-height:1.15}
+.via{font-size:clamp(11px,1.4vw,14px);color:var(--muted);margin-top:5px}
+.time{font-size:clamp(18px,2.8vw,28px);font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.count{font-size:clamp(17px,2.6vw,26px);font-weight:800;color:var(--yellow);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.delay{font-size:clamp(11px,1.4vw,14px);color:#ff6268;font-weight:750;margin-top:3px;text-align:right}
+.ok{font-size:12px;color:#9fca88;text-align:right;margin-top:3px}
+footer{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:15px clamp(12px,2.5vw,28px);color:var(--muted);font-size:clamp(11px,1.4vw,14px)}
+#status{color:#cbd5e1}
+.error{padding:28px;color:#ffb5b8;text-align:center}
+.empty{padding:30px;color:#dbe4ee;text-align:center}
+.night{min-height:75vh;display:flex;align-items:center;justify-content:center;text-align:center;color:#8d98a8}
+.night strong{display:block;font-size:clamp(26px,5vw,48px);color:#fff;margin-bottom:10px}
+@media(max-width:600px){.cols,.item{grid-template-columns:50px minmax(0,1fr) 70px 78px;gap:7px}.line{width:44px;height:44px}.dest{font-size:14px}.via{font-size:10px}.time{font-size:16px}.count{font-size:15px}}
+</style>
+</head>
+<body>
+<main class="board">
+<header>
+  <div>
+    <div class="brand"><span>VBSG</span> · LIVE-ABFAHRTEN</div>
+    <h1>St. Gallen, Sporthalle</h1>
+    <div class="sub">Richtung St. Gallen Bahnhof · Linien 3 und 4</div>
+  </div>
+  <div class="clock"><div id="clock">--:--:--</div><div class="date" id="date">--</div></div>
+</header>
+<section id="content">
+  <div class="cols"><span>Linie</span><span>Fahrt Richtung Stadt</span><span>Abfahrt</span><span style="text-align:right">In</span></div>
+  <div id="rows"><div class="empty">Echtzeitdaten werden geladen …</div></div>
+</section>
+<footer><span id="status">Verbinde mit Schweizer Fahrplandaten …</span><span>Aktualisierung: 30 Sek.</span></footer>
+</main>
+<script>
+const API = "https://transport.opendata.ch/v1/stationboard";
+const STOP = "St. Gallen, Sporthalle";
+const REFRESH_MS = 30000;
+const NIGHT_START = 23, NIGHT_END = 6;
+const rows = document.getElementById("rows");
+const content = document.getElementById("content");
+const statusEl = document.getElementById("status");
+let lastGood = [];
+
+function now(){ return new Date(); }
+function fmtTime(d){ return new Intl.DateTimeFormat("de-CH",{hour:"2-digit",minute:"2-digit",hour12:false}).format(d); }
+function updateClock(){
+  const d=now();
+  document.getElementById("clock").textContent=new Intl.DateTimeFormat("de-CH",{hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(d);
+  document.getElementById("date").textContent=new Intl.DateTimeFormat("de-CH",{weekday:"long",day:"2-digit",month:"long"}).format(d);
+  const h=d.getHours();
+  const night=(h>=NIGHT_START || h<NIGHT_END);
+  if(night){
+    content.innerHTML='<div class="night"><div><strong>Nachtmodus</strong>Die Abfahrtstafel ist von 23:00 bis 06:00 ausgeblendet.</div></div>';
+  }else if(!document.getElementById("rows")){
+    content.innerHTML='<div class="cols"><span>Linie</span><span>Fahrt Richtung Stadt</span><span>Abfahrt</span><span style="text-align:right">In</span></div><div id="rows"></div>';
+    render(lastGood);
+  }
+}
+function isCityBound(j){
+  const dest=(j.to||"").toLocaleLowerCase("de-CH");
+  // Ab Sporthalle fahren die Fahrten Richtung Bahnhof weiter nach Wittenbach/Heiligkreuz.
+  // Die Gegenrichtung fährt nach Abtwil/St. Josefen und wird hier ausgeschlossen.
+  return /wittenbach|heiligkreuz/.test(dest);
+}
+function lineNumber(j){
+  const n=String(j.number||"").trim();
+  if(n==="3"||n==="4") return n;
+  const m=String(j.name||"").match(/\b([34])\b/);
+  return m?m[1]:"";
+}
+function departureDate(j){
+  const planned=j.stop?.departure ? new Date(j.stop.departure) : null;
+  const predicted=j.stop?.prognosis?.departure ? new Date(j.stop.prognosis.departure) : null;
+  return {planned,predicted,shown:predicted||planned};
+}
+function render(list){
+  const host=document.getElementById("rows");
+  if(!host) return;
+  if(!list.length){
+    host.innerHTML='<div class="empty">Im Moment wurden keine passenden Abfahrten gefunden. Die Gegenrichtung nach Abtwil wird bewusst nicht angezeigt.</div>';
+    return;
+  }
+  host.innerHTML=list.map(j=>{
+    const line=lineNumber(j);
+    const {planned,predicted,shown}=departureDate(j);
+    if(!shown) return "";
+    const delay=(j.stop && typeof j.stop.delay==="number")?j.stop.delay:null;
+    const mins=Math.max(0,Math.ceil((shown.getTime()-Date.now())/60000));
+    const dest=(j.to||"").replace(/^St\. Gallen,\s*/i,"");
+    const delayText=delay!==null && delay>0 ? `+${delay} Min. Verspätung` : (delay===0 ? "Pünktlich" : "Keine Prognose");
+    const delayClass=delay!==null && delay>0 ? "delay" : "ok";
+    const timeText=fmtTime(shown);
+    return `<div class="item">
+      <div class="line ${line==="3"?"l3":"l4"}">${line}</div>
+      <div><div class="dest">St. Gallen, Bahnhof</div><div class="via">Weiterfahrt: ${escapeHtml(dest||"Richtung Zentrum")}</div></div>
+      <div><div class="time">${timeText}</div>${predicted&&planned&&predicted.getTime()!==planned.getTime()?`<div class="via">Plan ${fmtTime(planned)}</div>`:""}</div>
+      <div><div class="count">${mins===0?"Jetzt":`in ${mins} Min.`}</div><div class="${delayClass}">${delayText}</div></div>
+    </div>`;
+  }).join("");
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function load(){
+  try{
+    const url=new URL(API);
+    url.searchParams.set("station",STOP);
+    url.searchParams.set("limit","40");
+    url.searchParams.append("transportations[]","bus");
+    const response=await fetch(url.toString(),{cache:"no-store"});
+    if(!response.ok) throw new Error("HTTP "+response.status);
+    const data=await response.json();
+    const all=data.stationboard||[];
+    const selected=all.filter(j=>{
+      const line=lineNumber(j);
+      return (line==="3"||line==="4") && isCityBound(j) && !j.cancelled;
+    }).filter(j=>departureDate(j).shown && departureDate(j).shown.getTime()>=Date.now()-60000);
+    selected.sort((a,b)=>departureDate(a).shown-departureDate(b).shown);
+    lastGood=selected.slice(0,6);
+    render(lastGood);
+    const updated=new Intl.DateTimeFormat("de-CH",{hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(now());
+    statusEl.textContent=`Echtzeitabfrage ${updated} · Daten: transport.opendata.ch`;
+  }catch(e){
+    statusEl.textContent="Daten momentan nicht erreichbar";
+    if(!lastGood.length) rows.innerHTML='<div class="error">Die Fahrplandaten konnten gerade nicht geladen werden. Bitte Internetverbindung prüfen oder später erneut versuchen.</div>';
+  }
+}
+updateClock();
+load();
+setInterval(updateClock,1000);
+setInterval(load,REFRESH_MS);
+</script>
+</body>
+</html>
